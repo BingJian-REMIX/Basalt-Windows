@@ -249,6 +249,10 @@ cd src
 Get-Content "$env:TEMP\basalt_previewtest.txt" -Encoding UTF8
 ```
 
+### 崩溃与运行日志
+
+进程级日志写入 `%LOCALAPPDATA%\Basalt\logs\basalt-yyyyMMdd.log`（UTF-8，按天）。启动 / 退出、精简阶段、UI 未处理异常、后台线程异常、未观察 Task 异常都会落盘。GUI 未处理异常会先写日志，再弹窗显示日志路径并以退出码 `1` 结束；自测 / CLI 模式不弹窗。日志写入失败静默，不影响业务。
+
 | 命令 | 覆盖范围 | 报告 |
 |---|---|---|
 | `--selftest` | virtdisk P/Invoke 常量自检 | `basalt_selftest.txt` |
@@ -303,7 +307,7 @@ src/
 ├── ViewModels/            MainViewModel / BreadcrumbItem / ViewModelBase
 ├── Models/                FileItem.cs（FileItem / FileMetadata / FolderNode / FileItemFormatter）
 ├── Services/              23 个业务服务（引擎、预览、清理、VHDX、CLI、Chert、WIM 元数据、ISO 随机读取 / 检查、WIM 工具、Windows ACL 夺权、精简流水线…）
-├── Common/                IconProvider / TempFileRegistry / RangeObservableCollection / WindowPlacement
+├── Common/                AppLog / IconProvider / TempFileRegistry / RangeObservableCollection / WindowPlacement
 ├── Native/                virtdisk P/Invoke 与诊断
 ├── Properties/            AssemblyInfo.cs
 └── Tests/                 14 个自测 / 渲染测试

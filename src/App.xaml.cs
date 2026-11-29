@@ -11,6 +11,13 @@ public partial class App : Application
     /// <summary>无界面模式（自测/诊断命令）：禁止弹 MessageBox，否则会阻塞或抛异常。</summary>
     public static bool Headless { get; set; }
 
+    public App()
+    {
+        DispatcherUnhandledException += OnDispatcherUnhandledException;
+        AppDomain.CurrentDomain.UnhandledException += OnDomainUnhandledException;
+        System.Threading.Tasks.TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
+    }
+
     public bool IsDarkTheme { get; private set; }
 
     private void Window_Loaded(object sender, RoutedEventArgs e)
@@ -20,9 +27,6 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
-        // GB18030（GBK 超集）用于老归档中文名 / 无 BOM 中文文本的兜底解码，必须先注册提供器
-        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-
         // CLI 自动化接口（供 Chert 后台调用）：进程可常驻，故必须在其它诊断分支之前处理
         var args = e.Args;
         bool cli = args.Length > 0 &&
@@ -32,6 +36,12 @@ public partial class App : Application
         // 诊断模式：Basalt.exe --diag <vhd路径>，逐步执行 P/Invoke 并输出结果
         Headless = cli || args.Any(a => a is "--uitest" or "--rendertest" or "--featuretest" or "--containertest" or "--containerui" or "--nestedtest" or "--mounttest" or "--diag" or "--selftest" or "--previewtest" or "--vhdxtest" or "--clitest" or "--previewui" or "--deeptest" or "--deepui" or "--isotest" or "--isoui" or "--isoreal" or "--isorealui" or "--trimtest" or "--trimui" or "--trimreal" or "--trimfull" or "--trimcleanup"
                    or "--extracttest" or "--extractreal");
+
+        Common.AppLog.Info($"启动 v{typeof(App).Assembly.GetName().Version} pid={Environment.ProcessId} args=[{string.Join(" | ", args)}]");
+        Common.AppLog.Info($"运行时 {System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription}; OS {System.Runtime.InteropServices.RuntimeInformation.OSDescription}; cwd={Environment.CurrentDirectory}");
+
+        // GB18030（GBK 超集）用于老归档中文名 / 无 BOM 中文文本的兜底解码，必须先注册提供器
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
         if (cli)
         {
             int code = args[0].Equals("mount", StringComparison.OrdinalIgnoreCase)
@@ -285,8 +295,40 @@ public partial class App : Application
     /// <summary>退出时清理外部打开兜底产生的临时文件（VMDK / 容器模式）。</summary>
     protected override void OnExit(ExitEventArgs e)
     {
-        Basalt.Common.TempFileRegistry.Cleanup();
+        Common.AppLog.Info($"退出 code={e.ApplicationExitCode}");
+        try { Basalt.Common.TempFileRegistry.Cleanup(); }
+        catch (Exception ex) { Common.AppLog.Error("退出时清理临时文件失败", ex); }
         base.OnExit(e);
+    }
+
+    private void OnDispatcherUnhandledException(object sender, System.Windows.Threading.DispatcherUnhandledExceptionEventArgs e)
+    {
+        Common.AppLog.Fatal("UI 线程未处理异常", e.Exception);
+        if (!Headless)
+        {
+            try
+            {
+                MessageBox.Show(
+                    $"Basalt 遇到未处理的异常，已写入日志：\n{Common.AppLog.FilePath}\n\n{e.Exception.Message}",
+                    "Basalt — 异常已记录", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            catch (Exception boxEx) { Common.AppLog.Error("崩溃提示框失败", boxEx); }
+        }
+        e.Handled = true;
+        Shutdown(1);
+    }
+
+    private void OnDomainUnhandledException(object sender, UnhandledExceptionEventArgs e)
+    {
+        var ex = e.ExceptionObject as Exception;
+        string raw = ex == null ? " raw=" + e.ExceptionObject : "";
+        Common.AppLog.Fatal($"后台线程未处理异常 IsTerminating={e.IsTerminating}{raw}", ex);
+    }
+
+    private void OnUnobservedTaskException(object? sender, System.Threading.Tasks.UnobservedTaskExceptionEventArgs e)
+    {
+        Common.AppLog.Error("未观察的 Task 异常", e.Exception);
+        e.SetObserved();
     }
 
     /// <summary>取诊断参数后的第一个路径参数；允许 --light 等开关出现在路径前 / 后。</summary>

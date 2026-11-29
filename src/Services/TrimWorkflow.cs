@@ -275,6 +275,7 @@ public static class TrimWorkflow
         catch (Exception ex)
         {
             result.Error = ex.Message;
+            Common.AppLog.Error("精简失败", ex);
             reporter.Send(TrimStage.Failed, "精简失败", Shorten(ex.Message, 200), 0, force: true);
         }
         finally
@@ -442,6 +443,7 @@ public static class TrimWorkflow
         catch (Exception ex)
         {
             result.Error = ex.Message;
+            Common.AppLog.Error("提取失败", ex);
             reporter.Send(TrimStage.Failed, "提取失败", ex.Message, force: true);
         }
         finally
@@ -550,7 +552,11 @@ public static class TrimWorkflow
             int? percent = null, long done = 0, long total = 0, bool force = false)
         {
             bool changed = stage != _lastStage;
-            if (changed || force) Log.Add($"[{TrimStageNames.Of(stage)}] {message}");
+            if (changed || force)
+            {
+                Log.Add($"[{TrimStageNames.Of(stage)}] {message}");
+                Common.AppLog.Info($"[Trim] [{TrimStageNames.Of(stage)}] {message}");
+            }
             if (!force && !changed && _sw.ElapsedMilliseconds - _last < 120) return;
 
             _last = _sw.ElapsedMilliseconds;
