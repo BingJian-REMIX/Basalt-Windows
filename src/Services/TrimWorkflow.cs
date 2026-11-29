@@ -294,6 +294,189 @@ public static class TrimWorkflow
         return result;
     }
 
+    /// <summary>输出路径：只含选中版本的 ISO（逻辑尺寸不变，仅 install.wim 内容不同）。</summary>
+    public static string ResolveImageOutputPath(string configured, string sourceIso, int imageIndex)
+    {
+        if (!string.IsNullOrWhiteSpace(configured)) return Path.GetFullPath(configured);
+        string dir = Path.GetDirectoryName(Path.GetFullPath(sourceIso)) ?? Path.GetTempPath();
+        string stem = Path.GetFileNameWithoutExtension(sourceIso) + $"-basalt-img{imageIndex}";
+        string candidate = Path.Combine(dir, stem + ".iso");
+        for (int i = 2; File.Exists(candidate); i++)
+            candidate = Path.Combine(dir, $"{stem}-{i}.iso");
+        return candidate;
+    }
+
+    /// <summary>
+    /// 单版本提取：把选中的映像 export 成新的 install.wim，原位替换进 ISO 副本。
+    /// 输出 ISO 除版本数量外与源完全相同（UDF 目录、引导与其它文件原样保留）。
+    /// </summary>
+    public static TrimResult ExtractImage(string sourceIso, IsoInspectionResult inspection,
+        WindowsImageInfo image, string workRoot, string outputIso,
+        IProgress<TrimProgress>? progress = null, CancellationToken token = default)
+    {
+        var result = new TrimResult();
+        var reporter = new Reporter(progress);
+        var sw = Stopwatch.StartNew();
+        string jobRoot = "";
+        string output = "";
+        bool outputCreated = false;
+
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            reporter.Send(TrimStage.Preparing, "正在校验输入与工具链", force: true);
+
+            string iso = Path.GetFullPath(sourceIso);
+            if (!File.Exists(iso)) throw new FileNotFoundException("源 ISO 不存在。", iso);
+            if (inspection.InstallImagePath == null || inspection.InstallImageSize <= 0)
+                throw new InvalidOperationException("没有可用的 install.wim / install.esd，无法提取版本。");
+            if (image == null || image.Index <= 0)
+                throw new InvalidOperationException("未选中要提取的版本。");
+
+            var engine = WimTool.Resolve();
+            if (!engine.Available)
+                throw new InvalidOperationException(
+                    "未找到 wimlib-imagex.exe（tools\\wimlib-x64）或系统 DISM，无法处理 WIM。");
+            result.Notes.Add("引擎：" + engine.Label);
+
+            string entry = inspection.InstallImagePath.Replace('/', '\\').Trim('\\');
+            byte[] head = IsoRandomAccess.TryReadRange(iso, entry, 0, WimMetadataReader.HeaderSize)
+                          ?? Array.Empty<byte>();
+            if (head.Length < WimMetadataReader.HeaderSize)
+            {
+                using var disk = new ContainerDiskService(iso);
+                head = disk.ReadHead(entry, WimMetadataReader.HeaderSize);
+            }
+            var loc = WimMetadataReader.LocateXml(head);
+            if (!loc.Success) throw new InvalidOperationException("无法解析 WIM 头：" + loc.Note);
+
+            result.OriginalIsoSize = new FileInfo(iso).Length;
+            result.OriginalWimSize = inspection.InstallImageSize;
+            long needed = inspection.InstallImageSize * 2; // 原 WIM 副本 + 导出 WIM
+            reporter.Send(TrimStage.Preparing, "正在定位 install.wim 的物理位置",
+                $"源 ISO {Models.FileItemFormatter.FormatSize(result.OriginalIsoSize)} · " +
+                $"预计需要 {Models.FileItemFormatter.FormatSize(needed)} 临时空间", force: true);
+
+            var extent = IsoExtentService.Find(iso, entry, inspection.InstallImageSize, loc.Offset, token)
+                ?? throw new InvalidOperationException(
+                    "未能在 ISO 中定位 install.wim 的连续物理 extent（分卷 WIM / 非 UDF 镜像暂不支持）。");
+            if (!extent.Verified)
+                throw new InvalidOperationException(
+                    "install.wim 疑似跨多个非连续 extent，原位替换会破坏镜像，已中止。");
+            result.Notes.Add("WIM extent：" + extent.Display + " · " + extent.Note);
+
+            string root = ResolveWorkRoot(workRoot, needed);
+            output = ResolveImageOutputPath(outputIso, iso, image.Index);
+            if (File.Exists(output))
+                throw new InvalidOperationException($"输出文件已存在，拒绝覆盖：{output}");
+            result.OutputIsoPath = output;
+            jobRoot = Path.Combine(root, "job-" + Guid.NewGuid().ToString("N")[..8]);
+            Directory.CreateDirectory(jobRoot);
+
+            // ---------- 提取：按物理偏移复制原 WIM，绝不改动源 ISO ----------
+            string sourceWim = Path.Combine(jobRoot, "install.source.wim");
+            reporter.Send(TrimStage.Extracting, "正在提取原始 install.wim",
+                "按物理偏移复制，不改动源文件", 0, force: true);
+            IsoExtentService.ExtractRaw(iso, extent.Offset, extent.Length, sourceWim,
+                (done, total) => reporter.Send(TrimStage.Extracting, "正在提取原始 install.wim",
+                    $"{Models.FileItemFormatter.FormatSize(done)} / {Models.FileItemFormatter.FormatSize(total)}",
+                    total == 0 ? null : (int)(done * 100 / total), done, total), token);
+
+            // ---------- 导出：只保留选中版本 ----------
+            string newWim = Path.Combine(jobRoot, "install.single.wim");
+            reporter.Send(TrimStage.Capturing, $"正在导出 #{image.Index} {image.Name}",
+                engine.Label, null, force: true);
+            WimTool.Export(engine, sourceWim, image.Index, newWim, image.Name, image.Description,
+                line => reporter.Send(TrimStage.Capturing, $"正在导出 #{image.Index} {image.Name}",
+                    Shorten(line), WimTool.ParsePercent(line)), token);
+            // wimlib 会用离线注册表的 PRODUCTNAME 覆盖 DISPLAYNAME，必须显式回写。
+            WimTool.SetImageProperties(engine, newWim, 1, image.Name,
+                line => reporter.Send(TrimStage.Capturing, "正在回写版本元数据", Shorten(line), null), token);
+            result.Notes.Add($"版本名已回写为「{image.Name}」");
+
+            // 导出结果自检：必须恰好 1 个映像
+            var exported = ReadLocalWim(newWim);
+            if (!exported.Success || exported.Images.Count != 1)
+                throw new InvalidOperationException("导出后的 WIM 版本数不是 1，已中止。");
+            result.NewWimSize = new FileInfo(newWim).Length;
+            result.Notes.Add("导出后 install.wim 仅含 1 个版本：" + exported.Images[0].Name);
+
+            // ---------- 替换：原位写回 ISO 副本 ----------
+            reporter.Send(TrimStage.Replacing, "正在写入单版本 ISO",
+                "保留 UDF 目录项与引导结构；除版本数量外与源相同", 0, force: true);
+            var patch = IsoExtentService.Replace(iso, entry, extent, newWim, output,
+                (done, total) => reporter.Send(TrimStage.Replacing, "正在写入单版本 ISO",
+                    $"{Models.FileItemFormatter.FormatSize(done)} / {Models.FileItemFormatter.FormatSize(total)}",
+                    total == 0 ? null : (int)(done * 100 / total), done, total), token);
+            outputCreated = true;
+            result.OutputLogicalSize = patch.OutputLogicalSize;
+            result.Notes.Add(patch.Verification);
+            result.Notes.Add(patch.Sparse
+                ? $"稀疏写入生效：逻辑尺寸不变，实际少占 {Models.FileItemFormatter.FormatSize(patch.PhysicalSavedBytes)}"
+                : "当前文件系统不支持稀疏写入：逻辑尺寸与实际占用均不变");
+            result.Notes.Add("源 ISO 全程只读，未做任何写入");
+
+            // 输出复核：ISO 内版本列表必须只剩选中的那个
+            byte[] outHead = IsoRandomAccess.TryReadRange(output, entry, 0, WimMetadataReader.HeaderSize)
+                             ?? Array.Empty<byte>();
+            var outLoc = WimMetadataReader.LocateXml(outHead);
+            byte[] outXml = outLoc.Success
+                ? IsoRandomAccess.TryReadRange(output, entry, outLoc.Offset,
+                    (int)Math.Min(outLoc.Size, 16L << 20)) ?? Array.Empty<byte>()
+                : Array.Empty<byte>();
+            var outParsed = WimMetadataReader.Read(outHead, outXml, "输出 ISO");
+            if (!outParsed.Success || outParsed.Images.Count != 1 || outParsed.Images[0].Name != image.Name)
+                throw new InvalidOperationException("输出 ISO 的版本校验失败，已中止。");
+            result.Notes.Add("输出 ISO 复核：1 个版本 " + outParsed.Images[0].Name);
+
+            result.Success = true;
+            reporter.Send(TrimStage.Done, "单版本 ISO 已生成",
+                $"{output} · {result.SizeText}", 100, force: true);
+        }
+        catch (OperationCanceledException)
+        {
+            result.Cancelled = true;
+            result.Error = "用户取消了操作。";
+            reporter.Send(TrimStage.Cancelled, "已取消", result.Error, force: true);
+        }
+        catch (Exception ex)
+        {
+            result.Error = ex.Message;
+            reporter.Send(TrimStage.Failed, "提取失败", ex.Message, force: true);
+        }
+        finally
+        {
+            if (outputCreated && !result.Success && !result.Cancelled)
+                TryDeleteFile(output);
+            TryDeleteDirectory(jobRoot);
+            result.StageLog.AddRange(reporter.Log);
+            result.StageLog.Add($"总耗时 {sw.ElapsedMilliseconds} ms");
+        }
+
+        return result;
+    }
+
+    /// <summary>读取本地 WIM 的 XML 元数据（导出结果自检）。</summary>
+    private static WimReadResult ReadLocalWim(string wimPath)
+    {
+        byte[] head;
+        using (var fs = new FileStream(wimPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            head = new byte[WimMetadataReader.HeaderSize];
+            fs.ReadExactly(head);
+        }
+        var loc = WimMetadataReader.LocateXml(head);
+        if (!loc.Success)
+            throw new InvalidOperationException("导出后的 WIM 头无法解析：" + loc.Note);
+        byte[] xml = new byte[(int)Math.Min(loc.Size, 16L << 20)];
+        using (var fs = new FileStream(wimPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            fs.Seek(loc.Offset, SeekOrigin.Begin);
+            fs.ReadExactly(xml);
+        }
+        return WimMetadataReader.Read(head, xml, "导出后的 WIM");
+    }
+
     private static string Shorten(string s, int max = 110)
         => s.Length <= max ? s : s[..max] + "…";
 

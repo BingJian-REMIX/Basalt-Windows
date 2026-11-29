@@ -13,6 +13,11 @@ public partial class App : Application
 
     public bool IsDarkTheme { get; private set; }
 
+    private void Window_Loaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is Window window) Common.WindowPlacement.FitAndActivate(window);
+    }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         // GB18030（GBK 超集）用于老归档中文名 / 无 BOM 中文文本的兜底解码，必须先注册提供器
@@ -25,7 +30,8 @@ public partial class App : Application
                     args[0].Equals("stop", StringComparison.OrdinalIgnoreCase));
 
         // 诊断模式：Basalt.exe --diag <vhd路径>，逐步执行 P/Invoke 并输出结果
-        Headless = cli || args.Any(a => a is "--uitest" or "--rendertest" or "--featuretest" or "--containertest" or "--containerui" or "--nestedtest" or "--mounttest" or "--diag" or "--selftest" or "--previewtest" or "--vhdxtest" or "--clitest" or "--previewui" or "--deeptest" or "--deepui" or "--isotest" or "--isoui" or "--isoreal" or "--isorealui" or "--trimtest" or "--trimui" or "--trimreal" or "--trimfull" or "--trimcleanup");
+        Headless = cli || args.Any(a => a is "--uitest" or "--rendertest" or "--featuretest" or "--containertest" or "--containerui" or "--nestedtest" or "--mounttest" or "--diag" or "--selftest" or "--previewtest" or "--vhdxtest" or "--clitest" or "--previewui" or "--deeptest" or "--deepui" or "--isotest" or "--isoui" or "--isoreal" or "--isorealui" or "--trimtest" or "--trimui" or "--trimreal" or "--trimfull" or "--trimcleanup"
+                   or "--extracttest" or "--extractreal");
         if (cli)
         {
             int code = args[0].Equals("mount", StringComparison.OrdinalIgnoreCase)
@@ -224,6 +230,25 @@ public partial class App : Application
             string outPath = oi >= 0 ? PathArg(args, oi + 1) : "";
             string report = Services.TrimSelfTest.RunFull(PathArg(args, tf + 1), outPath);
             WriteReport(report, "basalt_trimfull.txt");
+            Shutdown();
+            return;
+        }
+        int xt = Array.IndexOf(args, "--extracttest");
+        if (xt >= 0)
+        {
+            string report = Services.TrimSelfTest.RunExtract();
+            WriteReport(report, "basalt_extracttest.txt");
+            Shutdown();
+            return;
+        }
+        int xr = Array.IndexOf(args, "--extractreal");
+        if (xr >= 0)
+        {
+            // 真实 ISO 单版本提取实跑；可选 --out <iso路径>
+            int oi = Array.IndexOf(args, "--out");
+            string outPath = oi >= 0 ? PathArg(args, oi + 1) : "";
+            string report = Services.TrimSelfTest.RunExtractReal(PathArg(args, xr + 1), outPath);
+            WriteReport(report, "basalt_extractreal.txt");
             Shutdown();
             return;
         }

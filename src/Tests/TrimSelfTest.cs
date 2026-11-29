@@ -387,6 +387,205 @@ public static class TrimSelfTest
         }
     }
 
+    // ==================== --extracttest ====================
+
+    public static string RunExtract()
+    {
+        var sb = new StringBuilder();
+        int pass = 0, fail = 0;
+        void Check(bool ok, string label, string detail = "")
+        {
+            W(sb, $"   [{(ok ? "PASS" : "FAIL")}] {label}{(detail.Length > 0 ? " — " + detail : "")}");
+            if (ok) pass++; else fail++;
+        }
+        string Finish()
+        {
+            W(sb, "");
+            W(sb, $"合计: {pass} PASS / {fail} FAIL / {pass + fail} 项");
+            return sb.ToString();
+        }
+
+        W(sb, "=== Basalt 单版本 ISO 提取 端到端自测 ===");
+        W(sb, "");
+
+        var engine = WimTool.Resolve();
+        Check(engine.Available, "WIM 引擎可用", engine.Label);
+        if (!engine.Available) return Finish();
+
+        string stage = Path.Combine(TestStageRoot(), $"BasaltExtractTest_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(stage);
+        try
+        {
+            // ---------- 1. 多版本 WIM ----------
+            W(sb, "-- 1. 构造多版本 install.wim --");
+            string homeTree = Path.Combine(stage, "home");
+            string proTree = Path.Combine(stage, "pro");
+            BuildFakeWindowsTree(homeTree, small: true);
+            BuildFakeWindowsTree(proTree, small: true);
+            File.WriteAllText(Path.Combine(proTree, "Windows", "ProMarker.txt"), "pro");
+
+            string wim = Path.Combine(stage, "install.wim");
+            string proWim = Path.Combine(stage, "pro.wim");
+            WimTool.Capture(engine, homeTree, wim, "Windows 11 Home (Test)", "home", null, CancellationToken.None);
+            WimTool.Capture(engine, proTree, proWim, "Windows 11 Pro (Test)", "pro", null, CancellationToken.None);
+            WimTool.Export(engine, proWim, 1, wim, "Windows 11 Pro (Test)", "pro", null, CancellationToken.None);
+
+            byte[] h = ReadAt(wim, 0, WimMetadataReader.HeaderSize);
+            var l = WimMetadataReader.LocateXml(h);
+            var parsed = WimMetadataReader.Read(h, ReadAt(wim, l.Offset, (int)l.Size), "夹具 WIM");
+            Check(parsed.Success && parsed.Images.Count == 2, "夹具含 2 个版本",
+                parsed.Success ? string.Join(" / ", parsed.Images.Select(i => i.Name)) : parsed.Note ?? "");
+
+            // ---------- 2. ISO 夹具 ----------
+            W(sb, "");
+            W(sb, "-- 2. ISO 夹具与检查器 --");
+            string iso = Path.Combine(stage, "fixture.iso");
+            BuildIso(iso, wim);
+            byte[] hashBefore = Sha256(iso);
+            DateTime timeBefore = File.GetLastWriteTimeUtc(iso);
+            long sizeBefore = new FileInfo(iso).Length;
+
+            using (var disk = new ContainerDiskService(iso))
+            {
+                var inspection = IsoInspectorService.Inspect(disk);
+                Check(inspection.Images.Count == 2, "检查器解析出 2 个版本",
+                    inspection.Images.Count + " 项");
+                var pro = inspection.Images.FirstOrDefault(
+                    i => i.Name.Contains("Pro", StringComparison.OrdinalIgnoreCase));
+                Check(pro != null, "找到待提取的 Pro 版本", pro?.Name ?? "");
+                if (pro == null) return Finish();
+
+                // ---------- 3. 单版本提取 ----------
+                W(sb, "");
+                W(sb, "-- 3. ExtractImage 单版本提取 --");
+                string output = Path.Combine(stage, "single.iso");
+                var seen = new List<TrimProgress>();
+                IProgress<TrimProgress> progress = new SyncProgress<TrimProgress>(p => seen.Add(p));
+                var sw = Stopwatch.StartNew();
+                var result = TrimWorkflow.ExtractImage(iso, inspection, pro,
+                    Path.Combine(stage, "work"), output, progress, CancellationToken.None);
+                sw.Stop();
+                W(sb, $"耗时: {sw.ElapsedMilliseconds} ms · 阶段数: {seen.Count}");
+                foreach (string line in result.StageLog) W(sb, "   " + line);
+                if (result.Error != null) W(sb, "   错误: " + result.Error);
+                foreach (string note in result.Notes) W(sb, "   备注: " + note);
+
+                Check(result.Success, "单版本提取成功", result.Error ?? "");
+                if (!result.Success) return Finish();
+                Check(result.Notes.Any(n => n.Contains("版本名已回写为")), "执行了版本名回写");
+                Check(seen.Any(p => p.Stage == TrimStage.Capturing) &&
+                      seen.Any(p => p.Stage == TrimStage.Replacing) &&
+                      seen.Any(p => p.IsFinal && p.Stage == TrimStage.Done),
+                    "阶段顺序覆盖导出 / 替换 / 完成");
+
+                // ---------- 4. 输出复核 ----------
+                W(sb, "");
+                W(sb, "-- 4. 输出 ISO 复核 --");
+                string entry = inspection.InstallImagePath!;
+                byte[] outHead = IsoRandomAccess.TryReadRange(output, entry, 0,
+                    WimMetadataReader.HeaderSize) ?? Array.Empty<byte>();
+                var outLoc = WimMetadataReader.LocateXml(outHead);
+                var outParsed = WimMetadataReader.Read(outHead,
+                    IsoRandomAccess.TryReadRange(output, entry, outLoc.Offset,
+                        (int)outLoc.Size) ?? Array.Empty<byte>(), "输出 ISO");
+                Check(outParsed.Success && outParsed.Images.Count == 1 &&
+                      outParsed.Images[0].Name == pro.Name,
+                    "输出 ISO 只含选中版本且名字正确",
+                    outParsed.Success ? string.Join(" / ", outParsed.Images.Select(i => i.Name))
+                                      : outParsed.Note ?? "");
+
+                long sizeAfter = new FileInfo(output).Length;
+                Check(sizeAfter == sizeBefore, "输出 ISO 逻辑尺寸与源相同",
+                    $"{sizeBefore} / {sizeAfter}");
+                byte[] setupBefore = Encoding.UTF8.GetBytes("fixture setup");
+                byte[] setupAfter = IsoRandomAccess.TryReadRange(output, @"sources\setup.exe", 0,
+                    setupBefore.Length) ?? Array.Empty<byte>();
+                Check(setupAfter.SequenceEqual(setupBefore), "输出 ISO 中非 WIM 文件逐字节不变");
+                Check(Sha256(iso).SequenceEqual(hashBefore) &&
+                      File.GetLastWriteTimeUtc(iso) == timeBefore, "源 ISO 哈希与时间戳未变");
+            }
+        }
+        catch (Exception ex)
+        {
+            Check(false, "自测异常", ex.Message);
+        }
+        finally
+        {
+            try { Directory.Delete(stage, true); } catch { }
+        }
+        return Finish();
+    }
+
+    public static string RunExtractReal(string isoPath, string outputIsoPath = "")
+    {
+        var sb = new StringBuilder();
+        int pass = 0, fail = 0;
+        void Check(bool ok, string label, string detail = "")
+        {
+            W(sb, $"   [{(ok ? "PASS" : "FAIL")}] {label}{(detail.Length > 0 ? " — " + detail : "")}");
+            if (ok) pass++; else fail++;
+        }
+        string Finish()
+        {
+            W(sb, "");
+            W(sb, $"合计: {pass} PASS / {fail} FAIL / {pass + fail} 项");
+            return sb.ToString();
+        }
+
+        W(sb, "=== Basalt 单版本 ISO 提取 真实镜像实跑 ===");
+        W(sb, "");
+        string iso = Path.GetFullPath(isoPath);
+        Check(File.Exists(iso), "源 ISO 存在", iso);
+        if (!File.Exists(iso)) return Finish();
+        DateTime timeBefore = File.GetLastWriteTimeUtc(iso);
+        byte[] hashBefore = Sha256(iso);
+
+        using var disk = new ContainerDiskService(iso);
+        var inspection = IsoInspectorService.Inspect(disk);
+        Check(inspection.InstallImagePath != null && inspection.Images.Count > 0,
+            "检查器读出版本列表", inspection.Images.Count + " 个版本");
+        if (inspection.InstallImagePath == null || inspection.Images.Count == 0) return Finish();
+        foreach (var img in inspection.Images) W(sb, $"   #{img.Index} {img.Name}");
+
+        var image = inspection.Images.FirstOrDefault(
+                        i => i.Name.Contains("专业版", StringComparison.OrdinalIgnoreCase) ||
+                             i.Name.Contains("Pro", StringComparison.OrdinalIgnoreCase))
+                    ?? inspection.Images[0];
+        W(sb, "");
+        W(sb, $"提取目标: #{image.Index} {image.Name}");
+
+        var sw = Stopwatch.StartNew();
+        var result = TrimWorkflow.ExtractImage(iso, inspection, image, "", outputIsoPath,
+            null, CancellationToken.None);
+        sw.Stop();
+        W(sb, $"耗时: {sw.ElapsedMilliseconds} ms");
+        foreach (string line in result.StageLog) W(sb, "   " + line);
+        if (result.Error != null) W(sb, "   错误: " + result.Error);
+        foreach (string note in result.Notes) W(sb, "   备注: " + note);
+        Check(result.Success, "单版本提取成功", result.Error ?? "");
+        if (!result.Success) return Finish();
+
+        string output = result.OutputIsoPath!;
+        W(sb, $"输出精简版 ISO: {output}");
+        string entry = inspection.InstallImagePath!;
+        byte[] outHead = IsoRandomAccess.TryReadRange(output, entry, 0,
+            WimMetadataReader.HeaderSize) ?? Array.Empty<byte>();
+        var outLoc = WimMetadataReader.LocateXml(outHead);
+        var outParsed = WimMetadataReader.Read(outHead,
+            IsoRandomAccess.TryReadRange(output, entry, outLoc.Offset,
+                (int)Math.Min(outLoc.Size, 16L << 20)) ?? Array.Empty<byte>(), "输出 ISO");
+        Check(outParsed.Success && outParsed.Images.Count == 1 &&
+              outParsed.Images[0].Name == image.Name,
+            "输出 ISO 复核：只含选中版本且名字正确",
+            outParsed.Success ? string.Join(" / ", outParsed.Images.Select(i => i.Name))
+                              : outParsed.Note ?? "");
+        Check(new FileInfo(output).Length == new FileInfo(iso).Length,
+            "输出 ISO 逻辑尺寸与源相同");
+        Check(Sha256(iso).SequenceEqual(hashBefore) &&
+              File.GetLastWriteTimeUtc(iso) == timeBefore, "源 ISO 哈希与时间戳未变");
+        return Finish();
+    }
+
     // ==================== --trimui ====================
 
     public static string RunUi(bool lightTheme)

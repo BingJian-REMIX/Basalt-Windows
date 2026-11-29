@@ -224,6 +224,10 @@ public static class IsoInspectorSelfTest
                 Check(apply?.Content.ToString() == "开始精简", "精简按钮已升级为「开始精简」",
                     apply?.Content.ToString() ?? "");
                 Check(apply?.IsEnabled == false, "zip 夹具非本地 ISO，精简按钮禁用");
+                var extractImage = win.FindName("ExtractImageButton") as System.Windows.Controls.Button;
+                Check(extractImage?.Content.ToString() == "提取此版本为 ISO", "单版本提取按钮存在",
+                    extractImage?.Content.ToString() ?? "");
+                Check(extractImage?.IsEnabled == false, "zip 夹具非本地 ISO，提取按钮禁用");
 
                 if (defender != null)
                 {

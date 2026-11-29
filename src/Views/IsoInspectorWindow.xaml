@@ -254,11 +254,17 @@
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
                     <TextBlock Grid.Column="0" x:Name="TrimSummary" FontSize="11"
                                Foreground="{DynamicResource FgMutedBrush}" TextWrapping="Wrap"
                                VerticalAlignment="Center"/>
-                    <Button Grid.Column="1" x:Name="ApplyTrimButton" Content="开始精简"
+                    <Button Grid.Column="1" x:Name="ExtractImageButton" Content="提取此版本为 ISO"
+                            IsEnabled="False" MinWidth="148" Height="28" Margin="10,0,0,0"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            Click="ExtractImage_Click"
+                            ToolTip="只保留选中版本；输出 ISO 除版本数量外与源完全相同"/>
+                    <Button Grid.Column="2" x:Name="ApplyTrimButton" Content="开始精简"
                             IsEnabled="False" MinWidth="132" Height="28" Margin="10,0,0,0"
                             Click="Trim_Click"
                             ToolTip="生成全新的精简版 ISO，源镜像不会被修改"/>

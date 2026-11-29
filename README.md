@@ -19,6 +19,7 @@ Windows 虚拟磁盘 / 归档镜像管理器。把 **VHD / VHDX、VMDK、压缩�
 | 磁盘工具 | 深度清理、新建空白 VHDX（MBR/GPT + NTFS）、归档转 VHDX、文件夹递归提取（进度条 / 取消） |
 | ISO 检查器 | 打开 ISO 自动定位 `sources`、读取 `install.wim`/`install.esd` 大小、纯托管解析 WIM XML 版本列表（支持 4~6 GB 映像的尾部元数据随机读取）、提取安装映像 |
 | 一键精简 ISO | 选中版本 + 勾选精简项 → wimlib apply / 清理 / capture → 原位替换 ISO 副本中的 `install.wim` → 输出全新精简版 ISO；四阶段进度条 + 取消 + 完成后自动定位输出目录 |
+| 单版本 ISO 提取 | 只保留选中的版本（如 Win11 专业版），`export` 到新 `install.wim` 后原位替换；输出 ISO 除版本数量外与源完全相同，不做任何清理 |
 | 生态联动 | 与 Chert 启动器联动（GUI 优先）、CLI 静默挂载 daemon，供后台调用 |
 | 体验 | 无边框窗口、亮/暗双主题、7z 中文防乱码、临时文件退出自动清理 |
 
@@ -72,6 +73,8 @@ dotnet build -c Release
 ---
 
 ## 5. 界面与交互
+
+**窗口定位**：`Common/WindowPlacement.cs` 通过 App.xaml 的全局 `Window` Style 作用于所有窗口 —— `Loaded` 时按窗口当前所在监视器的工作区（含 DPI 换算）设 `MaxWidth` / `MaxHeight` 并夹回 Left / Top，避免 800×900 之类的大窗口在 768 高屏幕或副屏上越界；`Show()` 后排到空闲消息再 `Activate()` / `Focus()`，避免被资源管理器遮挡。
 
 ### 工具栏
 
@@ -128,6 +131,7 @@ dotnet build -c Release
 | 文件清单 | `sources` 下的文件与大小，安装映像高亮；区块独立限高滚动 |
 | 精简选项 | `移除 Windows Defender` / `移除 Edge、Xbox` / `移除冗余旧版驱动` + `保留其它版本` + `工作目录`；「开始精简」在选中版本、勾选至少一项、引擎可用且源为本地 ISO 时激活。该区块固定在窗口底部 |
 | 提取 | `提取 install.wim 到本地`：SaveFileDialog → 后台线程 `IVirtualDisk.ExtractFile` |
+| 单版本提取 | 版本列表中选中目标 → `提取此版本为 ISO`：export 到新 `install.wim` 并原位替换回 ISO 副本；阶段进度 + 取消 + 完成后自动定位。无需勾选精简项，选版本即激活 |
 
 **两阶段读取（关键）**：官方 Windows ISO 的 `install.wim` 有 4~6 GB，且 XML 元数据写在**文件尾部**（实测 Win11 22H2 在 4.59 GB 处，16 034 字节）。`OpenRead` 会把整个文件灌进 `MemoryStream`，而容器的 `7z e -so` 只能从头顺序输出，跳到尾部要让 7-Zip 白吐约 5 GB（实测 1 GB ≈ 9 秒）。因此：
 
@@ -136,7 +140,7 @@ dotnet build -c Release
 
 **降级**：XML 资源带 `COMPRESSED(0x04)` / `SOLID(0x10)`（多见于 `install.esd` 的 LZMS）、非 WIM 输入、容器不支持随机访问且偏移过大 —— 均不强行解析，只显示文件清单并允许提取，界面给出明确原因。
 
-**实机验证**（`D:\data\inside nova\WIN光盘\win 11\zh-cn_windows_11_consumer_editions_version_22h2_updated_jan_2023_x64_dvd_0b2e8f08.iso`，5.34 GiB）：7-Zip 列目录 300 ms、`Inspect` 10 ms、全流程 515 ms；`install.wim` 4 931 618 957 字节；解析出 6 个版本（家庭版 / 家庭单语言版 / 教育版 / 专业版 / 专业教育版 / 专业工作站版，均为 `10.0.22621 · x64`，LZX），`sources` 文件清单 186 项。窗口暗/亮主题渲染均已截图核对。
+**实机验证**（`D:\data\zh-cn_windows_11_consumer_editions_version_22h2_updated_jan_2023_x64_dvd_0b2e8f08.iso`，5.34 GiB；镜像曾被移动过目录）：7-Zip 列目录 300 ms、`Inspect` 10 ms、全流程 515 ms；`install.wim` 4 931 618 957 字节；解析出 6 个版本（家庭版 / 家庭单语言版 / 教育版 / 专业版 / 专业教育版 / 专业工作站版，均为 `10.0.22621 · x64`，LZX），`sources` 文件清单 186 项。窗口暗/亮主题渲染均已截图核对。
 
 ### 一键精简系统镜像（`Services/TrimWorkflow.cs`）
 
@@ -172,6 +176,22 @@ dotnet build -c Release
 | 首轮修复后仍剩 9 个散落文件 | `takeown /F <file> /D Y` 缺少 `/R` 时 `/D` 非法，单文件分支静默失败 | `WindowsAclTool` 统一为 `/F … /R /D Y`，目录目标全部可删（新增 2 934 个文件）；System32 下 9 个受系统保护的硬链接仍被跳过，属设计内残留（见「已知限制」） |
 | 输出版本名变成 `Windows 10 Home` | wimlib capture 从离线注册表 `PRODUCTNAME` 自动写 `DISPLAYNAME`，而检查器优先读 `DISPLAYNAME` | `SetImageProperties` 回写三项名称属性，中文版本名同样有效 |
 | 精简结束留下 6.6 GB 临时目录 | 只读属性 + TrustedInstaller ACL 双重阻挡 | 提权夺权清理 + `--trimcleanup` 维护命令 |
+
+---
+
+### 单版本 ISO 提取（`TrimWorkflow.ExtractImage`）
+
+面向「只想要 Win11 专业版，其它一概不动」的场景：不做清理、不改注册表、不动引导。
+
+| 阶段 | 实现 |
+|---|---|
+| 准备 | 校验本地 ISO / 版本 / 引擎；`IsoExtentService.Find` 定位 `install.wim` 连续 extent；输出名 `*-basalt-img<index>.iso`，自动避让已有文件 |
+| 提取 | `ExtractRaw` 按物理偏移复制原 WIM 到工作目录，源 ISO 只读 |
+| 封装 | `WimTool.Export(engine, sourceWim, index, newWim, name, desc, ...)` 导出选中版本为**唯一映像**（索引 #1）；`SetImageProperties` 回写 `NAME` / `DISPLAYNAME` / `DISPLAYDESCRIPTION`，避免 wimlib 用离线注册表的旧 `PRODUCTNAME` 覆盖；读回新 WIM XML 断言版本数恰为 1 |
+| 替换 | 与精简共用 `IsoExtentService.Replace`：只写回同一 extent，UDF 目录项、文件长度、El Torito 引导与其它文件逐字节不变；NTFS 稀疏空洞减少实际占用 |
+| 完成 | 输出 ISO 内 WIM 头 + XML 复核版本数与名字；提示并用资源管理器 `/select` 定位 |
+
+与一键精简的区别：**只改版本数量**，不删除 Defender / Edge / 驱动，不 apply / capture 整棵目录树，耗时显著更短。输出 ISO **逻辑尺寸与源相同**（UDF 元数据不改写），因此省的是磁盘实际占用而不是文件资源管理器里显示的大小。
 
 ---
 
@@ -255,12 +275,14 @@ Get-Content "$env:TEMP\basalt_previewtest.txt" -Encoding UTF8
 | `--trimreal <iso>` | 真实 ISO **干跑**：定位 WIM 物理 extent、空间预检，不写任何文件 | `basalt_trimreal.txt` |
 | `--trimfull <iso> [--out <path>]` | 真实 ISO **完整实跑**：真的写出精简版 ISO（需约 27 GB 临时空间）；源盘被历史产物占满时可用 `--out` 把输出改写到数据盘 | `basalt_trimfull.txt` |
 | `--trimcleanup <dir>` | 维护命令：清理历史任务残留的只读 / TrustedInstaller ACL 工作目录（需提权，程序 manifest 已声明） | `basalt_trimcleanup.txt` |
+| `--extracttest` | 单版本提取端到端：wimlib capture + export 造 **2 版本** WIM / ISO9660 夹具 → `ExtractImage` → 输出 ISO 只含选中版本、非 WIM 文件逐字节不变、源 ISO 哈希不变 | `basalt_extracttest.txt` |
+| `--extractreal <iso> [--out <path>]` | 真实 ISO 单版本提取实跑：自动挑「专业版 / Pro」，输出 `*-basalt-img<index>.iso`，复核版本名与源 ISO 哈希 | `basalt_extractreal.txt` |
 
 `--isoreal` / `--isorealui` / `--trimreal` / `--trimfull` 需要本机有一份真实 Windows 安装 ISO；路径中的 `--light` 等开关可出现在路径前或后。不带 ISO 时其余自测不依赖该文件，全部使用自建夹具。`--trimtest` 的夹具默认落在剩余空间最大的固定盘（`BASALT_TEST_ROOT` 可显式指定），避免系统盘瞬时写满干扰 wimlib。
 
-渲染类自测会同时把截图写到 `%TEMP%\basalt_*.png`。当前 Release 基线：**本轮全套回归 0 失败** —— 新增 `--trimtest` 62 PASS / 0 FAIL、`--trimui` 暗/亮各 22 PASS、`--trimreal` 11 PASS、`--trimfull` 真实 Win11 ISO 完整实跑 0 失败；原有 `--deeptest` 36 PASS、`--isotest` 30 PASS、`--isoui` 暗/亮各 16 PASS、`--isoreal` 24 PASS、`--isorealui` 暗/亮各 10 PASS，以及 `--clitest` / `--previewtest` / `--previewui` / `--deepui` / `--selftest` 全绿；Debug / Release 均 0 警告 0 错误。
+渲染类自测会同时把截图写到 `%TEMP%\basalt_*.png`。当前 Release 基线：**全套回归 0 失败** —— `--trimtest` 63 PASS、`--trimui` 暗/亮各 22 PASS、`--trimreal` 11 PASS、`--trimfull` 真实 Win11 ISO 完整实跑 15 PASS、`--extracttest` 11 PASS、`--extractreal` 真实 ISO 单版本提取实跑 6 PASS（55.5 s，选中 `#4 Windows 11 专业版`）；原有 `--deeptest` 36 PASS、`--isotest` 30 PASS、`--isoui` 暗/亮各 18 PASS、`--isoreal` 24 PASS、`--isorealui` 暗/亮各 10 PASS，以及 `--clitest` / `--previewtest` / `--previewui` / `--deepui` / `--selftest` 全绿；Debug / Release 均 0 警告 0 错误。
 
-真实 Win11 22H2 ISO 完整实跑（5.34 GiB）约 11~13 分钟：`install.wim` 从 4.59 GB 精简到约 4.02 GB，删除 4 110 个文件 / 1.83 GB，稀疏写入让输出 ISO 实际少占约 580 MB；源 ISO 哈希与时间戳不变，输出 ISO 可被检查器和 7-Zip 重新解析，版本名保持用户选中的「Windows 11 家庭版」。
+真实 Win11 22H2 ISO 完整实跑（5.34 GiB）约 11~13 分钟：`install.wim` 从 4.59 GB 精简到约 4.02 GB，删除 4 110 个文件 / 1.83 GB，稀疏写入让输出 ISO 实际少占约 580 MB；源 ISO 哈希与时间戳不变，输出 ISO 可被检查器和 7-Zip 重新解析，版本名保持用户选中的「Windows 11 家庭版」。单版本提取实跑约 55 s：从 6 个版本中只保留「Windows 11 专业版」，输出 `E:\BasaltTrimOutput\pro.iso`，逻辑尺寸不变、实际少占 246 MB，源 ISO 哈希与时间戳未变。
 
 > 注意：`--deeptest` 会创建 1 GB 动态 VHDX 并预分配 NTFS 元数据。若系统盘空间不足（例如 C: 仅剩几十 MB），用 `--deeptest D:\some\dir` 把夹具根目录放到数据盘；夹具结束自行删除。应用带 `requireAdministrator`，自动提权会丢弃父进程的自定义 `TEMP`，所以重定向环境变量无效，须走该参数。
 
@@ -281,7 +303,7 @@ src/
 ├── ViewModels/            MainViewModel / BreadcrumbItem / ViewModelBase
 ├── Models/                FileItem.cs（FileItem / FileMetadata / FolderNode / FileItemFormatter）
 ├── Services/              23 个业务服务（引擎、预览、清理、VHDX、CLI、Chert、WIM 元数据、ISO 随机读取 / 检查、WIM 工具、Windows ACL 夺权、精简流水线…）
-├── Common/                IconProvider / TempFileRegistry / RangeObservableCollection
+├── Common/                IconProvider / TempFileRegistry / RangeObservableCollection / WindowPlacement
 ├── Native/                virtdisk P/Invoke 与诊断
 ├── Properties/            AssemblyInfo.cs
 └── Tests/                 14 个自测 / 渲染测试
@@ -319,6 +341,7 @@ src/
 | ISO 检查器 | `install.esd` 的 LZMS 压缩 XML 不解析，自动降级为文件清单；分卷 `install.swm` 未纳入识别 |
 | 精简适用范围 | 需要单个连续的 UDF / ISO9660 extent；非光盘容器、分卷 WIM、多 extent 布局会明确拒绝，绝不产出损坏的 ISO。输出 ISO **逻辑尺寸保持不变**（UDF 元数据不改写），只在 NTFS 上通过稀疏空洞减少实际占用；新 WIM 若比原 extent 大则中止 |
 | 精简耗时 | 5.34 GiB 的 Win11 ISO 完整实跑约 11~13 分钟。`wimlib apply` 还原的系统文件带 TrustedInstaller ACL，工作目录回收要提权 `takeown /R` + `icacls /T` 逐文件处理，这一步可能耗时数分钟，进度条会停在「正在回收临时空间」；这是为了保证输出 WIM 的安全描述符不被改写而刻意付出的代价 |
+| 输出 ISO 尺寸 | 精简与单版本提取都采用原位替换，输出 ISO **逻辑尺寸与源相同**；省下的是 NTFS 稀疏空洞带来的实际占用。要得到物理更小的 ISO 必须重建 UDF 引导结构，有丢引导风险，明确不支持 |
 | 精简残留 | 真实 Win11 映像的 `Windows\System32` 下 9 个 `SecurityHealth*.dll/exe` 是受系统保护的硬链接，夺权后仍无法删除（跳过数 2 943 → 9）。Defender 目录本体与其余散落组件均已移除，不影响映像解析与安装流程；`--trimfull` 断言允许 ≤10 个此类跳过 |
 | 精简版本数 | 「保留其它版本」默认开启时用 `export` 逐个追加，精简后的版本排到索引 #1；关闭时新 `install.wim` 只含 1 个映像。`DISPLAYNAME` 由 `SetImageProperties` 回写为选中的版本名，避免 wimlib 用离线注册表的旧 `PRODUCTNAME` 覆盖 |
 | WIM 元数据保真 | wimlib 在非提权环境下无法完整还原 NTFS 安全描述符（会有 warning）；Basalt 本身 `requireAdministrator`，正常启动不受影响。清理只删文件与目录，不编辑离线注册表，Defender / Edge 的服务与策略项仍会保留在注册表里 |
@@ -329,7 +352,7 @@ src/
 
 ## 12. 开发约定
 
-- 提交前至少跑 `dotnet build -c Release` 与 `--previewtest` / `--deeptest` / `--isotest` / `--trimtest`，UI 改动另跑 `--deepui` / `--previewui` / `--isoui` / `--trimui` 暗亮两轮；本机有真实 Windows ISO 时追加 `--isoreal <iso>` / `--isorealui <iso> --light` / `--trimreal <iso>`，需要完整验证时再跑 `--trimfull <iso>`。若上一次实跑留下了只读工作目录，先用 `--trimcleanup <dir>` 回收，再跑新的精简。
+- 提交前至少跑 `dotnet build -c Release` 与 `--previewtest` / `--deeptest` / `--isotest` / `--trimtest` / `--extracttest`，UI 改动另跑 `--deepui` / `--previewui` / `--isoui` / `--trimui` 暗亮两轮；本机有真实 Windows ISO 时追加 `--isoreal <iso>` / `--isorealui <iso> --light` / `--trimreal <iso>`，需要完整验证时再跑 `--trimfull <iso>` 与 `--extractreal <iso>`。若上一次实跑留下了只读工作目录，先用 `--trimcleanup <dir>` 回收，再跑新的精简。
 - 精简链路涉及三种 Windows 文件权限障碍：`ReadOnly` 属性（`clearReadOnly`）、TrustedInstaller ACL（`takeown` / `icacls`，仅对临时副本）、reparse point（跳过）。改清理逻辑时别只修第一种。
 - 修改精简规则时务必用 `wimlib-imagex dir <install.wim> 1` 对照真实映像的目录名（Defender 是散落文件、Edge 有四个目录、驱动包命名 `<inf>.inf_amd64_<hash>`），不要凭印象写路径。
 - 已配置双推：一次 `git push origin main` 同时更新 CNB 主仓与 GitHub 镜像，两端 `main` 保持同一 hash。两个平台分别需要各自的令牌（CNB 需 `repo-code:rw`）；凭据只通过一次性 HTTP header 传入，**不要写进 `.git/config` 或提交到仓库**。

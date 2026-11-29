@@ -71,6 +71,7 @@ public partial class IsoInspectorWindow : Window
         HintText.Text = "正在定位 sources 目录，并按偏移读取安装映像尾部的版本元数据...";
         ExtractButton.IsEnabled = false;
         ApplyTrimButton.IsEnabled = false;
+        ExtractImageButton.IsEnabled = false;
         try
         {
             var result = await Task.Run(() => IsoInspectorService.Inspect(_disk));
@@ -196,6 +197,10 @@ public partial class IsoInspectorWindow : Window
             TrimSummary.Text = $"{imageText} · {head}{estimate}{reason}";
         if (ApplyTrimButton != null)
             ApplyTrimButton.IsEnabled = canTrim && !_trimRunning && !_loading;
+        if (ExtractImageButton != null)
+            ExtractImageButton.IsEnabled = !_trimRunning && !_loading &&
+                _sourceIsoPath != null && Result?.InstallImagePath != null &&
+                SelectedImage != null && WimTool.Resolve().Available;
     }
 
     private void BrowseWorkDir_Click(object sender, RoutedEventArgs e)
@@ -270,6 +275,7 @@ public partial class IsoInspectorWindow : Window
 
         _trimRunning = true;
         ApplyTrimButton.IsEnabled = false;
+        ExtractImageButton.IsEnabled = false;
         _cts = new CancellationTokenSource();
         var token = _cts.Token;
 
@@ -319,6 +325,79 @@ public partial class IsoInspectorWindow : Window
                 ? "精简已取消。"
                 : "精简失败：" + trimResult.Error;
             ApplyTrimButton.IsEnabled = true;
+        }
+        UpdateTrimSummary();
+    }
+
+    private async void ExtractImage_Click(object sender, RoutedEventArgs e)
+    {
+        if (_trimRunning || _sourceIsoPath == null || Result?.InstallImagePath == null) return;
+        var image = SelectedImage;
+        if (image == null) return;
+
+        string output = TrimWorkflow.ResolveImageOutputPath("", _sourceIsoPath, image.Index);
+        string confirm =
+            $"即将从镜像中提取版本 #{image.Index} {image.Name}\n\n" +
+            $"· 工作目录：{WorkRoot}\n" +
+            $"· 输出：{output}\n\n" +
+            "输出 ISO 除版本数量外与源完全相同：UDF 目录、引导结构与其它文件原样保留，" +
+            "逻辑尺寸不变（NTFS 上稀疏写入会减少实际占用）。\n" +
+            "源 ISO 全程只读，确定继续？";
+        if (MessageBox.Show(this, confirm, "Basalt — 确认提取版本",
+                MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+
+        _trimRunning = true;
+        ApplyTrimButton.IsEnabled = false;
+        ExtractImageButton.IsEnabled = false;
+        _cts = new CancellationTokenSource();
+        var token = _cts.Token;
+
+        var win = new ProgressWindow { Owner = this };
+        win.SetupTrim($"提取版本 #{image.Index} {image.Name}");
+        win.Cancelled += () =>
+        {
+            try { _cts?.Cancel(); } catch { /* 已释放 */ }
+        };
+        win.Show();
+
+        var progress = new Progress<TrimProgress>(p => win.UpdateTrim(p));
+        HintText.Text = "正在提取选中版本...";
+
+        TrimResult extractResult;
+        try
+        {
+            extractResult = await Task.Run(
+                () => TrimWorkflow.ExtractImage(_sourceIsoPath, Result, image, WorkRoot, "", progress, token),
+                token);
+        }
+        catch (OperationCanceledException)
+        {
+            extractResult = new TrimResult { Cancelled = true, Error = "用户取消了操作。" };
+            win.UpdateTrim(new TrimProgress { Stage = TrimStage.Cancelled, Message = "已取消" });
+        }
+
+        _trimRunning = false;
+        _cts.Dispose();
+        _cts = null;
+
+        if (extractResult.Success && extractResult.OutputIsoPath != null)
+        {
+            win.Close();
+            HintText.Text = $"单版本 ISO 已生成：{extractResult.OutputIsoPath}";
+            string notes = extractResult.Notes.Count > 0
+                ? "\n\n" + string.Join("\n", extractResult.Notes.Take(4))
+                : "";
+            MessageBox.Show(this,
+                $"单版本 ISO 已生成\n\n{extractResult.OutputIsoPath}\n\n" +
+                $"install.wim：{extractResult.SizeText}" + notes,
+                "Basalt — 提取完成", MessageBoxButton.OK, MessageBoxImage.Information);
+            RevealInExplorer(extractResult.OutputIsoPath);
+        }
+        else
+        {
+            HintText.Text = extractResult.Cancelled
+                ? "提取已取消。"
+                : "提取失败：" + extractResult.Error;
         }
         UpdateTrimSummary();
     }
