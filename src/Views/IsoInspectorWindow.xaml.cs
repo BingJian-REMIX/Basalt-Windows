@@ -335,10 +335,14 @@ public partial class IsoInspectorWindow : Window
         var image = SelectedImage;
         if (image == null) return;
 
+        // 后台任务不能碰 WPF 控件：在 UI 线程一次性取齐输入。
+        var inspection = Result!;
+        string workRoot = WorkRoot;
+
         string output = TrimWorkflow.ResolveImageOutputPath("", _sourceIsoPath, image.Index);
         string confirm =
             $"即将从镜像中提取版本 #{image.Index} {image.Name}\n\n" +
-            $"· 工作目录：{WorkRoot}\n" +
+            $"· 工作目录：{workRoot}\n" +
             $"· 输出：{output}\n\n" +
             "输出 ISO 除版本数量外与源完全相同：UDF 目录、引导结构与其它文件原样保留，" +
             "逻辑尺寸不变（NTFS 上稀疏写入会减少实际占用）。\n" +
@@ -367,7 +371,7 @@ public partial class IsoInspectorWindow : Window
         try
         {
             extractResult = await Task.Run(
-                () => TrimWorkflow.ExtractImage(_sourceIsoPath, Result, image, WorkRoot, "", progress, token),
+                () => TrimWorkflow.ExtractImage(_sourceIsoPath, inspection, image, workRoot, "", progress, token),
                 token);
         }
         catch (OperationCanceledException)
