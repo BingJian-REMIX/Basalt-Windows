@@ -49,7 +49,7 @@ public static class UiSelfTest
 
         if (vm.Roots.Count == 0)
         {
-            W("❌ Roots 为空 —— 左侧树不会显示任何东西（这就是调整窗口大小才出现的原因）。");
+            W("[FAIL] Roots 为空 —— 左侧树不会显示任何东西（这就是调整窗口大小才出现的原因）。");
             return sb.ToString();
         }
 
@@ -64,15 +64,15 @@ public static class UiSelfTest
 
         // 关键断言 1：挂载瞬间 Roots 必须已收到 CollectionChanged 通知（否则 UI 不刷新）
         if (rootsNotify == 0)
-            W("❌ Roots 在挂载过程中没有发出任何 CollectionChanged —— TreeView 不会自动刷新。");
+            W("[FAIL] Roots 在挂载过程中没有发出任何 CollectionChanged —— TreeView 不会自动刷新。");
         else
-            W($"✅ Roots 在挂载时发出了 {rootsNotify} 次 CollectionChanged，TreeView 会立即刷新。");
+            W($"[PASS] Roots 在挂载时发出了 {rootsNotify} 次 CollectionChanged，TreeView 会立即刷新。");
 
         // 关键断言 2：根节点子项必须已加载
         if (root.Children.Count == 0)
-            W("❌ 根节点 Children 为空 —— 左侧树展开后没有任何分区/目录。");
+            W("[FAIL] 根节点 Children 为空 —— 左侧树展开后没有任何分区/目录。");
         else
-            W($"✅ 根节点已加载 {root.Children.Count} 个子项。");
+            W($"[PASS] 根节点已加载 {root.Children.Count} 个子项。");
         W("");
 
         // 模拟交互 1：点击左侧树的某个分区/目录节点 → 右侧列表应加载其内容
@@ -103,8 +103,8 @@ public static class UiSelfTest
 
         W("");
         W(filesNotify > 0
-            ? "✅ 右侧列表在整条交互链中始终收到 CollectionChanged —— 无需调整窗口大小即可显示。"
-            : "⚠ 右侧列表从未收到通知（若仍能显示，说明是全量重绘而非通知驱动）。");
+            ? "[PASS] 右侧列表在整条交互链中始终收到 CollectionChanged —— 无需调整窗口大小即可显示。"
+            : "[WARN] 右侧列表从未收到通知（若仍能显示，说明是全量重绘而非通知驱动）。");
 
         vm.UnmountOnExit();
         return sb.ToString();

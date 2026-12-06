@@ -73,7 +73,7 @@ public static class ContainerRenderTest
                 W($"---- 展开为容器: {containerFile.Name} ----");
                 bool ok = vm.TryOpenAsContainer(containerFile);
                 window.UpdateLayout();
-                W(ok ? "   ✅ 已展开" : "   ❌ 展开失败");
+                W(ok ? "   [PASS] 已展开" : "   [FAIL] 展开失败");
                 W($"   状态栏: {vm.Status}");
                 W($"   根节点: {vm.Roots.FirstOrDefault()?.Name}");
                 W($"   内容: {vm.Files.Count} 项");
@@ -97,12 +97,12 @@ public static class ContainerRenderTest
                 enc.Frames.Add(BitmapFrame.Create(rtb));
                 string shot = Path.Combine(Path.GetTempPath(), "basalt_container_ui.png");
                 using (var fs = File.Create(shot)) enc.Save(fs);
-                W($"✅ 截图已保存: {shot} ({w}x{h})");
+                W($"[PASS] 截图已保存: {shot} ({w}x{h})");
             }
         }
         catch (Exception ex)
         {
-            W($"❌ 异常: {ex.GetType().Name}: {ex.Message}");
+            W($"[FAIL] 异常: {ex.GetType().Name}: {ex.Message}");
             W(ex.StackTrace ?? "");
         }
         finally

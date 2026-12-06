@@ -206,7 +206,7 @@ public sealed class MainViewModel : ViewModelBase
             };
             // 若存在不可读分区（如 ext4 / Linux），追加说明，让用户知道为什么某些分区列不出文件
             if (disk is VmdkDiskService vmdk && !string.IsNullOrEmpty(vmdk.UnsupportedNote))
-                Status += "  ⚠ " + vmdk.UnsupportedNote;
+                Status += "  [WARN] " + vmdk.UnsupportedNote;
 
             TryAutoInspectIso(disk);
         }

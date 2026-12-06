@@ -82,19 +82,34 @@
                                    VerticalAlignment="Center" FontSize="12.5"/>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                        <Button Content="🌙" Width="36" Height="36" Padding="0"
+                        <!-- 窗口控制图标取自 TDesign Icons，避免系统 emoji 字体差异 -->
+                        <Button Width="36" Height="36" Padding="0"
                                 Background="Transparent" Foreground="{DynamicResource FgBrush}"
-                                ToolTip="切换亮/暗主题" Click="ThemeToggle_Click"
-                                FontSize="14"/>
+                                ToolTip="切换亮/暗主题" Click="ThemeToggle_Click">
+                            <Path x:Name="ThemeIcon" Width="18" Height="18" Stretch="Uniform"
+                                  Data="M20.5387 14.8522C20.0408 14.9492 19.5263 15 19 15C14.5817 15 11 11.4183 11 7C11 5.54296 11.3194 4.17663 12 3C7.02944 3 3 7.02944 3 12C3 16.9706 7.02944 21 12 21C15.9737 21 19.3459 18.4248 20.5387 14.8522Z"
+                                  Fill="Transparent" Stroke="{DynamicResource FgBrush}"
+                                  StrokeThickness="1.8"/>
+                        </Button>
                         <Button Content="─" Width="36" Height="36" Padding="0"
                                 Background="Transparent" Foreground="{DynamicResource FgBrush}"
                                 Click="Minimize_Click" FontSize="14"/>
-                        <Button x:Name="MaximizeButton" Content="🗖" Width="36" Height="36" Padding="0"
+                        <Button Width="36" Height="36" Padding="0"
                                 Background="Transparent" Foreground="{DynamicResource FgBrush}"
-                                Click="Maximize_Click" FontSize="13"/>
-                        <Button Content="✕" Width="36" Height="36" Padding="0"
+                                Click="Maximize_Click">
+                            <Path x:Name="MaximizeIcon" Width="16" Height="16" Stretch="Uniform"
+                                  Data="M6.34315 17.6569L17.6569 6.34314M18.5 11V5.5H13M5.5 13V18.5H11"
+                                  Fill="Transparent" Stroke="{DynamicResource FgBrush}"
+                                  StrokeThickness="1.8"/>
+                        </Button>
+                        <Button Width="36" Height="36" Padding="0"
                                 Background="Transparent" Foreground="{DynamicResource FgBrush}"
-                                Click="Close_Click" FontSize="12"/>
+                                Click="Close_Click">
+                            <Path Width="16" Height="16" Stretch="Uniform"
+                                  Data="M16.9503 7.05029L12.0005 12M12.0005 12L7.05078 16.9498M12.0005 12L16.9503 16.9498M12.0005 12L7.05078 7.05029"
+                                  Fill="Transparent" Stroke="{DynamicResource FgBrush}"
+                                  StrokeThickness="1.8"/>
+                        </Button>
                     </StackPanel>
                 </Grid>
             </Border>

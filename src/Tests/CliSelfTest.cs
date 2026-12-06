@@ -12,7 +12,7 @@ public static class CliSelfTest
         var failures = new List<string>();
         void Check(bool ok, string label, string detail = "")
         {
-            sb.AppendLine($"   {(ok ? "✅" : "❌")} {label}{(detail.Length > 0 ? " — " + detail : "")}");
+            sb.AppendLine($"   {(ok ? "[PASS]" : "[FAIL]")} {label}{(detail.Length > 0 ? " — " + detail : "")}");
             if (!ok) failures.Add(label);
         }
 

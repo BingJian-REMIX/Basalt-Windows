@@ -26,7 +26,7 @@ public static class NestedContainerSelfTest
         vm.MountPath(diskPath);
         if (vm.Roots.Count == 0)
         {
-            W("❌ 挂载失败");
+            W("[FAIL] 挂载失败");
             return sb.ToString();
         }
 
@@ -63,7 +63,7 @@ public static class NestedContainerSelfTest
         if (found.Count == 0)
         {
             W("   （该虚拟盘内未找到 zip/iso/7z/rar 文件，无法验证嵌套容器链路）");
-            W("   ℹ️ 引擎层能力已由 --containertest 覆盖（真实 zip/iso/sfx 均通过）");
+            W("   [INFO] 引擎层能力已由 --containertest 覆盖（真实 zip/iso/sfx 均通过）");
             vm.UnmountOnExit();
             return sb.ToString();
         }
@@ -82,12 +82,12 @@ public static class NestedContainerSelfTest
         {
             real = engine.MaterializeToTemp(target.FullPath);
             var fi = new FileInfo(real);
-            W($"   ✅ 实体化: {real}");
+            W($"   [PASS] 实体化: {real}");
             W($"      大小 {fi.Length} 字节（原标记 {target.SizeText}）");
         }
         catch (Exception ex)
         {
-            W($"   ❌ 实体化失败: {ex.GetType().Name}: {ex.Message}");
+            W($"   [FAIL] 实体化失败: {ex.GetType().Name}: {ex.Message}");
             vm.UnmountOnExit();
             return sb.ToString();
         }
@@ -99,7 +99,7 @@ public static class NestedContainerSelfTest
         W($"   检测结果: {fmt} ({ContainerDetector.DisplayName(fmt)})");
         if (fmt == ContainerFormat.None)
         {
-            W("   ❌ 实体化后的文件未被识别为容器（内容可能不完整）");
+            W("   [FAIL] 实体化后的文件未被识别为容器（内容可能不完整）");
             vm.UnmountOnExit();
             return sb.ToString();
         }
@@ -126,15 +126,15 @@ public static class NestedContainerSelfTest
                 string dest = Path.Combine(Path.GetTempPath(), $"basalt_nested_{Guid.NewGuid():N}{Path.GetExtension(anyFile.Name)}");
                 container.ExtractFile(anyFile.FullPath, dest);
                 long len = new FileInfo(dest).Length;
-                W($"   ✅ 提取 '{anyFile.Name}' → {len} 字节（归档内标记 {anyFile.SizeText}）");
+                W($"   [PASS] 提取 '{anyFile.Name}' → {len} 字节（归档内标记 {anyFile.SizeText}）");
                 try { File.Delete(dest); } catch { }
             }
             W("");
-            W("✅ 完整链路验证通过：虚拟盘内文件 → 实体化 → 识别 → 容器浏览 → 提取");
+            W("[PASS] 完整链路验证通过：虚拟盘内文件 → 实体化 → 识别 → 容器浏览 → 提取");
         }
         catch (Exception ex)
         {
-            W($"   ❌ 容器浏览失败: {ex.GetType().Name}: {ex.Message}");
+            W($"   [FAIL] 容器浏览失败: {ex.GetType().Name}: {ex.Message}");
         }
 
         vm.UnmountOnExit();

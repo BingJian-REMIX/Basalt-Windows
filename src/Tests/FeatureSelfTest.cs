@@ -26,7 +26,7 @@ public static class FeatureSelfTest
 
         if (vm.Roots.Count == 0)
         {
-            W("❌ 挂载失败，Roots 为空");
+            W("[FAIL] 挂载失败，Roots 为空");
             return sb.ToString();
         }
 
@@ -62,7 +62,7 @@ public static class FeatureSelfTest
         if (upItem != null)
         {
             vm.OpenItem(upItem);
-            W($"   ✅ '..' 生效: '{beforeCrumb}' → '{vm.CurrentPathText}'");
+            W($"   [PASS] '..' 生效: '{beforeCrumb}' → '{vm.CurrentPathText}'");
             W($"      回到上层后列表 {vm.Files.Count} 项，面包屑 {vm.Breadcrumbs.Count} 级");
         }
         else
@@ -75,8 +75,8 @@ public static class FeatureSelfTest
         W("---- 原生图标 ----");
         int withIcon = allFiles.Count(f => f.IconSource != null);
         W(withIcon > 0
-            ? $"   ✅ {withIcon}/{allFiles.Count} 个文件取到原生 Windows 图标"
-            : "   ❌ 未取到任何原生图标");
+            ? $"   [PASS] {withIcon}/{allFiles.Count} 个文件取到原生 Windows 图标"
+            : "   [FAIL] 未取到任何原生图标");
         var folderIcons = vm.Files.Count(f => f.IsDirectory && f.IconSource != null);
         W($"   目录图标覆盖: {folderIcons}/{vm.Files.Count(f => f.IsDirectory)}");
         W("");
@@ -89,7 +89,7 @@ public static class FeatureSelfTest
             var meta = vm.GetMetadata(sample);
             if (meta == null)
             {
-                W("   ❌ GetMetadata 返回 null");
+                W("   [FAIL] GetMetadata 返回 null");
             }
             else
             {
@@ -103,7 +103,7 @@ public static class FeatureSelfTest
                 bool ok = !string.IsNullOrEmpty(meta.FullPath)
                        && !string.IsNullOrEmpty(meta.ModifiedText) && meta.ModifiedText != "—"
                        && !string.IsNullOrEmpty(meta.AttributesText);
-                W(ok ? "   ✅ 元数据字段齐全（属性窗口有内容可显示）" : "   ⚠ 元数据有缺失字段");
+                W(ok ? "   [PASS] 元数据字段齐全（属性窗口有内容可显示）" : "   [WARN] 元数据有缺失字段");
             }
         }
         else W("   （未找到可采样文件）");
@@ -140,13 +140,13 @@ public static class FeatureSelfTest
 
                 bool exists = File.Exists(dest);
                 long size = exists ? new FileInfo(dest).Length : 0;
-                W($"   ✅ 提取到: {dest}");
+                W($"   [PASS] 提取到: {dest}");
                 W($"      源大小 {target.SizeText} → 落盘 {size} 字节  一致={exists && size > 0}");
                 try { if (exists) File.Delete(dest); } catch { }
             }
             catch (Exception ex)
             {
-                W($"   ❌ 提取失败: {ex.GetType().Name}: {ex.Message}");
+                W($"   [FAIL] 提取失败: {ex.GetType().Name}: {ex.Message}");
             }
         }
         else W("   （无可提取文件）");

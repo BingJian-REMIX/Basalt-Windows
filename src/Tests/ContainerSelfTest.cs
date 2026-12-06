@@ -28,7 +28,7 @@ public static class ContainerSelfTest
         W($"   IsContainerFile: {ContainerDetector.IsContainerFile(path)}");
         if (fmt == ContainerFormat.None)
         {
-            W("   ❌ 未识别为容器文件");
+            W("   [FAIL] 未识别为容器文件");
             return sb.ToString();
         }
         W("");
@@ -92,7 +92,7 @@ public static class ContainerSelfTest
                     disk.ExtractFile(anyFile.FullPath, dest);
                     bool ok = File.Exists(dest);
                     long len = ok ? new FileInfo(dest).Length : 0;
-                    W($"   ✅ 提取 '{anyFile.Name}' → {len} 字节（归档内标记 {anyFile.SizeText}）");
+                    W($"   [PASS] 提取 '{anyFile.Name}' → {len} 字节（归档内标记 {anyFile.SizeText}）");
                     if (ok)
                     {
                         // 内容比对
@@ -103,14 +103,14 @@ public static class ContainerSelfTest
                 }
                 catch (Exception ex)
                 {
-                    W($"   ❌ 提取失败: {ex.GetType().Name}: {ex.Message}");
+                    W($"   [FAIL] 提取失败: {ex.GetType().Name}: {ex.Message}");
                 }
             }
             else W("   （归档内无可提取文件）");
         }
         catch (Exception ex)
         {
-            W($"❌ 容器引擎异常: {ex.GetType().Name}: {ex.Message}");
+            W($"[FAIL] 容器引擎异常: {ex.GetType().Name}: {ex.Message}");
             W(ex.StackTrace ?? "");
         }
         finally

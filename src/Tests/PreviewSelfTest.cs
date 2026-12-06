@@ -22,7 +22,7 @@ public static class PreviewSelfTest
         void W(string s) => sb.AppendLine(s);
         void Check(bool ok, string label, string detail = "")
         {
-            W($"   {(ok ? "✅" : "❌")} {label}{(detail.Length > 0 ? " — " + detail : "")}");
+            W($"   {(ok ? "[PASS]" : "[FAIL]")} {label}{(detail.Length > 0 ? " — " + detail : "")}");
             if (!ok) failures.Add(label);
         }
 
@@ -37,8 +37,8 @@ public static class PreviewSelfTest
         try
         {
             // ---- 夹具 ----
-            string utf8Text = "Basalt 内部预览：中文 UTF-8 ✓\n第二行\n";
-            string gbkText = "Basalt 内部预览：中文 GBK ✓\n";
+            string utf8Text = "Basalt 内部预览：中文 UTF-8 OK\n第二行\n";
+            string gbkText = "Basalt 内部预览：中文 GBK OK\n";
             string codeText = "public class Demo { /* C# */ }\n";
             var binary = new byte[8192];
             binary[0] = (byte)'M'; binary[1] = (byte)'Z';
@@ -260,7 +260,7 @@ public static class PreviewSelfTest
         {
             sb.AppendLine("=== Basalt 归档转 VHDX 专项自测 ===");
             sb.AppendLine($"归档: {archivePath}");
-            if (!File.Exists(archivePath)) { sb.AppendLine("❌ 归档不存在"); return sb.ToString(); }
+            if (!File.Exists(archivePath)) { sb.AppendLine("[FAIL] 归档不存在"); return sb.ToString(); }
             sb.AppendLine(ArchiveToVhdxService.Build(archivePath, outPath));
             var listed = ArchiveToVhdxService.ListAllFiles(outPath);
             sb.AppendLine($"物理大小: {new FileInfo(outPath).Length} 字节");
@@ -268,7 +268,7 @@ public static class PreviewSelfTest
             foreach (var p in listed.Take(30)) sb.AppendLine("   " + p);
             sb.AppendLine(listed.Count > 0 ? "=== PASS ===" : "=== FAIL ===");
         }
-        catch (Exception ex) { sb.AppendLine($"❌ {ex}"); sb.AppendLine("=== FAIL ==="); }
+        catch (Exception ex) { sb.AppendLine($"[FAIL] {ex}"); sb.AppendLine("=== FAIL ==="); }
         finally { try { if (File.Exists(outPath)) File.Delete(outPath); } catch { } }
         return sb.ToString();
     }

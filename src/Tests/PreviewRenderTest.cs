@@ -24,7 +24,7 @@ public static class PreviewRenderTest
         var failures = new List<string>();
         void Check(bool ok, string label, string detail = "")
         {
-            W($"   {(ok ? "✅" : "❌")} {label}{(detail.Length > 0 ? " — " + detail : "")}");
+            W($"   {(ok ? "[PASS]" : "[FAIL]")} {label}{(detail.Length > 0 ? " — " + detail : "")}");
             if (!ok) failures.Add(label);
         }
 
@@ -114,14 +114,14 @@ public static class PreviewRenderTest
     private static void SaveShot(Window win, string fileName, Action<string> log)
     {
         int w = (int)win.ActualWidth, h = (int)win.ActualHeight;
-        if (w <= 0 || h <= 0) { log("   ⚠ 窗口尺寸为 0，跳过截图"); return; }
+        if (w <= 0 || h <= 0) { log("   [WARN] 窗口尺寸为 0，跳过截图"); return; }
         var rtb = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
         rtb.Render(win);
         var enc = new PngBitmapEncoder();
         enc.Frames.Add(BitmapFrame.Create(rtb));
         string path = Path.Combine(Path.GetTempPath(), fileName);
         using (var fs = File.Create(path)) enc.Save(fs);
-        log($"   ✅ 截图已保存: {path} ({w}x{h})");
+        log($"   [PASS] 截图已保存: {path} ({w}x{h})");
     }
 
     private static IEnumerable<T> FindDescendants<T>(DependencyObject root) where T : DependencyObject

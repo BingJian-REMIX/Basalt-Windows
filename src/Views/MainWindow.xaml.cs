@@ -12,6 +12,17 @@ public partial class MainWindow : Window
 {
     private readonly MainViewModel _vm = new();
 
+    // TDesign Icons 路径：sunny / moon / fullscreen / fullscreen-exit。
+    private static readonly Geometry SunGeometry = Geometry.Parse(
+        "M17 12C17 14.7614 14.7614 17 12 17C9.23858 17 7 14.7614 7 12C7 9.23858 9.23858 7 12 7C14.7614 7 17 9.23858 17 12Z " +
+        "M12 21V22M12 2V3M3 12H2M22 12H21M5.63603 18.3635L4.92892 19.0706M19.0711 4.92848L18.364 5.63559M5.63601 5.63563L4.9289 4.92852M19.071 19.0707L18.3639 18.3636");
+    private static readonly Geometry MoonGeometry = Geometry.Parse(
+        "M20.5387 14.8522C20.0408 14.9492 19.5263 15 19 15C14.5817 15 11 11.4183 11 7C11 5.54296 11.3194 4.17663 12 3C7.02944 3 3 7.02944 3 12C3 16.9706 7.02944 21 12 21C15.9737 21 19.3459 18.4248 20.5387 14.8522Z");
+    private static readonly Geometry MaximizeGeometry = Geometry.Parse(
+        "M6.34315 17.6569L17.6569 6.34314M18.5 11V5.5H13M5.5 13V18.5H11");
+    private static readonly Geometry RestoreGeometry = Geometry.Parse(
+        "M10.5 19V13.5H5.00001M5 19L9.66655 14.3335M14.3335 9.66655L19 5M13.5 5.00001V10.5H19");
+
     /// <summary>最近一次右键命中的行（右键目标未必是当前选中行）。</summary>
     private FileItem? _contextItem;
 
@@ -19,6 +30,8 @@ public partial class MainWindow : Window
     {
         DataContext = _vm;
         InitializeComponent();
+        ThemeIcon.Data = ((App)Application.Current).IsDarkTheme ? SunGeometry : MoonGeometry;
+        MaximizeIcon.Data = WindowState == WindowState.Maximized ? RestoreGeometry : MaximizeGeometry;
         // ContextMenu 不在窗口视觉树里，绑定源不会自动继承；显式给一次 DataContext，
         // 菜单内的 Command 绑定（刷新 / 返回上级 / 深度清理）才会生效。
         if (FileGrid.ContextMenu != null) FileGrid.ContextMenu.DataContext = _vm;
@@ -49,7 +62,7 @@ public partial class MainWindow : Window
 
     protected override void OnStateChanged(EventArgs e)
     {
-        MaximizeButton.Content = WindowState == WindowState.Maximized ? "🗗" : "🗖";
+        MaximizeIcon.Data = WindowState == WindowState.Maximized ? RestoreGeometry : MaximizeGeometry;
         base.OnStateChanged(e);
     }
 
@@ -64,7 +77,7 @@ public partial class MainWindow : Window
     {
         var app = (App)Application.Current;
         app.ToggleTheme();
-        ((Button)sender).Content = app.IsDarkTheme ? "☀️" : "🌙";
+        ThemeIcon.Data = app.IsDarkTheme ? SunGeometry : MoonGeometry;
     }
 
     // ==================== 左侧目录树 ====================
