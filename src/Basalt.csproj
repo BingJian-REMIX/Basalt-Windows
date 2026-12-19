@@ -8,6 +8,13 @@
     <UseWPF>true</UseWPF>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\basalt.ico</ApplicationIcon>
+
+    <!-- 版本号：按提交历史的重大里程 bump（1.0.0 初始化 → 1.9.0 崩溃日志）。
+         当前为首个正式发布版；改动版本时请同步更新 app.manifest 与 README 的徽标。 -->
+    <Version>1.9.0</Version>
+    <AssemblyVersion>1.9.0.0</AssemblyVersion>
+    <FileVersion>1.9.0.0</FileVersion>
+    <InformationalVersion>1.9.0</InformationalVersion>
   </PropertyGroup>
 
   <ItemGroup>

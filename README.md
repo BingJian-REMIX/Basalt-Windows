@@ -2,7 +2,8 @@
 
 Windows 虚拟磁盘 / 归档镜像管理器。把 **VHD / VHDX、VMDK、压缩包、ISO、自解压程序** 统一成一个可浏览的文件树，文件内容在应用内以**纯内存流预览**，不把文件偷懒丢给外部程序。
 
-- 主仓库：<https://cnb.cool/rlrs-studio/basalt-vd> · GitHub 镜像：<https://github.com/BingJian-REMIX/Basalt-VD>
+- 当前版本：**v1.9.0**（[版本里程](#版本里程)）
+- 主仓库：<https://cnb.cool/rlrs-studio/basalt-windows> · GitHub 镜像：<https://github.com/BingJian-REMIX/Basalt-Windows>
 - 技术栈：.NET 10 · WPF · C# · MVVM · Windows 专用
 - 依赖：LTRData.DiscUtils 1.0.47（Core / Fat / Ntfs / Vmdk / Vhdx / **Udf / Iso9660**）、Microsoft.Management.Infrastructure 3.0.0、系统 7-Zip CLI、随程序分发的 **wimlib-imagex 1.14.5**（`tools/wimlib-x64/`，官方 Windows x86_64 二进制，GPLv3+ / libwim LGPL，许可证与来源同目录）
 
@@ -42,8 +43,8 @@ Windows 虚拟磁盘 / 归档镜像管理器。把 **VHD / VHDX、VMDK、压缩�
 ## 3. 快速开始
 
 ```bash
-git clone https://cnb.cool/rlrs-studio/basalt-vd.git
-cd basalt-vd/src
+git clone https://cnb.cool/rlrs-studio/basalt-windows.git
+cd basalt-windows/src
 
 dotnet restore
 dotnet build -c Release
@@ -333,7 +334,28 @@ src/
 
 ---
 
-## 11. 已知限制
+## 11. 版本里程
+
+版本号按提交历史的**重大里程**递增：每个 `feat:` 提交 bump 一次 minor，`fix:` / `chore:` / `docs:` 归入其所属里程不单独计数。首个里程（仓库初始化）记为 1.0.0。
+
+| 版本 | 里程 | 代表提交 |
+|---|---|---|
+| 1.0.0 | 初始化：WPF 虚拟磁盘管理器（VHD/VHDX 挂载 + VMDK 解析） | `7cca2f1` |
+| 1.1.0 | 文件管理升级：双击打开 / 原生图标 / 面包屑 / 属性 / 状态栏 | `5824b2b` |
+| 1.2.0 | 容器浏览：ZIP / 7z / RAR / CAB / ISO / GZIP / TAR / SFX 魔数识别与嵌套展开 | `9a8c94f` |
+| 1.3.0 | 内部纯内存预览 + 7z 中文编码修复 + 归档转 VHDX + Chert 联动 + CLI daemon | `f7ee7c4` |
+| 1.4.0 | 磁盘工具：深度清理 / 新建空白 VHDX（MBR/GPT）/ 文件夹递归提取 | `951611f` |
+| 1.5.0 | ISO 检查器：sources 定位 / WIM XML 版本列表 / 安装映像提取 | `353a5d3` |
+| 1.6.0 | 真实 ISO 尾部 WIM XML 随机读取（UDF 可寻址）+ 实机验证 | `572a23b` |
+| 1.7.0 | 一键精简 ISO：wimlib apply / 清理 / capture + ISO 原位替换 + 实跑 | `98a4fe8` |
+| 1.8.0 | 单版本 ISO 提取 + 全窗口超屏 / 遮挡修复 | `c168af2` |
+| **1.9.0** | **全局崩溃日志与精简阶段留痕**（含跨线程崩溃修复、移除 emoji / 图标改 TDesign） | `fa815c3` / `cf206f0` / `482e459` |
+
+版本号写入 `src/Basalt.csproj`（`Version` / `AssemblyVersion` / `FileVersion` / `InformationalVersion`）与 `src/app.manifest`，运行时日志首行会打印 `启动 v<版本>`。
+
+---
+
+## 12. 已知限制
 
 | 项 | 说明 |
 |---|---|
@@ -354,7 +376,7 @@ src/
 
 ---
 
-## 12. 开发约定
+## 13. 开发约定
 
 - 提交前至少跑 `dotnet build -c Release` 与 `--previewtest` / `--deeptest` / `--isotest` / `--trimtest` / `--extracttest`，UI 改动另跑 `--deepui` / `--previewui` / `--isoui` / `--trimui` 暗亮两轮；本机有真实 Windows ISO 时追加 `--isoreal <iso>` / `--isorealui <iso> --light` / `--trimreal <iso>`，需要完整验证时再跑 `--trimfull <iso>` 与 `--extractreal <iso>`。若上一次实跑留下了只读工作目录，先用 `--trimcleanup <dir>` 回收，再跑新的精简。
 - 精简链路涉及三种 Windows 文件权限障碍：`ReadOnly` 属性（`clearReadOnly`）、TrustedInstaller ACL（`takeown` / `icacls`，仅对临时副本）、reparse point（跳过）。改清理逻辑时别只修第一种。
